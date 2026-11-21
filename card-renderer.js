@@ -75,12 +75,32 @@ function renderComboLayerForCard(){
   if(scale<1)result=render(targetWidth/scale);
   return{...result,scale};
 }
+const qrQuietZone=4,qrModuleScale=3,qrMaxModules=149;
+function createExportQr(){
+  if(!$('#includeShareQr')?.checked)return null;
+  if(typeof qrcode!=='function'||typeof createShareUrl!=='function')throw new Error('QRコード生成機能を読み込めませんでした');
+  if(!combo.length)throw new Error(`QRコードにする${currentMode==='string'?'連携':'コンボ'}を入力してください`);
+  const share=createShareUrl(),qr=qrcode(0,'M');qr.addData(share.url,'Byte');
+  try{qr.make()}catch(error){throw new Error(`共有URLが長く、QRコードへ変換できません。QRをOFFにして通常画像を保存するか、「${currentMode==='string'?'連携':'コンボ'}を共有」でURLを送ってください。`)}
+  const modules=qr.getModuleCount();
+  if(modules>qrMaxModules)throw new Error(`共有URLが長く、読み取りやすいQRコードに収まりません（${share.urlLength.toLocaleString()}文字）。QRをOFFにして通常画像を保存するか、「${currentMode==='string'?'連携':'コンボ'}を共有」でURLを送ってください。`);
+  return{qr,modules,urlLength:share.urlLength,pixelSize:(modules+qrQuietZone*2)*qrModuleScale};
+}
+function drawExportQrPanel(c,qrInfo,accent,font){
+  const panelY=610,panelH=qrInfo.pixelSize+74,panelX=63,panelW=1082,boxX=panelX+panelW-qrInfo.pixelSize-34,boxY=panelY+34;
+  c.fillStyle=accent;c.fillRect(55,panelY,8,panelH);c.fillStyle='#171d24';c.beginPath();c.roundRect(panelX,panelY,panelW,panelH,22);c.fill();
+  c.fillStyle='#f5f7fa';c.font=`900 29px ${font}`;c.fillText('共有用QRコード',105,panelY+72);c.fillStyle='#b8c0cc';c.font=`700 18px ${font}`;c.fillText('読み取ると、このカードをCCMで開けます',105,panelY+108);c.fillStyle='#8893a2';c.font=`600 14px ${font}`;c.fillText(`共有URL ${qrInfo.urlLength.toLocaleString()}文字`,105,panelY+140);
+  c.fillStyle='#fff';c.fillRect(boxX,boxY,qrInfo.pixelSize,qrInfo.pixelSize);c.fillStyle='#000';
+  for(let row=0;row<qrInfo.modules;row++)for(let col=0;col<qrInfo.modules;col++)if(qrInfo.qr.isDark(row,col))c.fillRect(boxX+(col+qrQuietZone)*qrModuleScale,boxY+(row+qrQuietZone)*qrModuleScale,qrModuleScale,qrModuleScale);
+  c.fillStyle='#f5f7fa';c.font=`900 16px ${font}`;c.textAlign='center';c.fillText('CCMで開く',boxX+qrInfo.pixelSize/2,boxY+qrInfo.pixelSize+27);c.textAlign='left';
+}
 function savePngIcons(){
-  const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=630;
+  let qrInfo=null;try{qrInfo=createExportQr()}catch(error){alert(error.message||'QRコードを作成できませんでした');say('QRコード付き画像の作成を中止しました');return false}
+  const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=qrInfo?684+qrInfo.pixelSize:630;
   const c=canvas.getContext('2d'),font='"Noto Sans JP","Yu Gothic",sans-serif',stringMode=currentMode==='string';
   const accent=stringMode?'#2aa6a4':'#e6333e',glowColor=stringMode?'#123f46':'#52171d';
-  c.fillStyle='#080a0d';c.fillRect(0,0,1200,630);
-  const glow=c.createRadialGradient(1050,0,0,1050,0,520);glow.addColorStop(0,glowColor);glow.addColorStop(1,'#080a0d');c.fillStyle=glow;c.fillRect(0,0,1200,630);
+  c.fillStyle='#080a0d';c.fillRect(0,0,canvas.width,canvas.height);
+  const glow=c.createRadialGradient(1050,0,0,1050,0,520);glow.addColorStop(0,glowColor);glow.addColorStop(1,'#080a0d');c.fillStyle=glow;c.fillRect(0,0,canvas.width,canvas.height);
   c.fillStyle=accent;c.fillRect(55,50,8,530);c.fillStyle='#171d24';c.beginPath();c.roundRect(63,50,1082,530,22);c.fill();
   c.fillStyle='#f5f7fa';c.font=`900 44px ${font}`;c.fillText($('#character').value.trim()||'CHARACTER',105,125);
   c.fillStyle='#9ca6b5';c.font=`700 17px ${font}`;c.fillText(stringMode?'STRING GUIDE':'COMBO GUIDE',105,155);
@@ -91,7 +111,9 @@ function savePngIcons(){
   c.beginPath();c.moveTo(105,420);c.lineTo(1100,420);c.stroke();c.fillStyle='#9ca6b5';c.font=`700 16px ${font}`;
   if(stringMode){c.fillText('連携メモ',105,462);drawMemoCanvas(c,$('#notes').value.trim()||'メモなし',105,500,990,30,2)}else{c.fillText('難易度',105,462);c.fillText('MEMO',340,462);c.fillStyle='#f5f7fa';c.font=`800 25px ${font}`;c.fillText($('#difficulty').value,105,503);drawMemoCanvas(c,$('#notes').value.trim()||'メモなし',340,500,755,30,2)}
   c.fillStyle=accent;c.font=`900 18px ${font}`;c.fillText('TEKKEN 8 COMBO CARD MAKER / CCM',105,555);
+  if(qrInfo)drawExportQrPanel(c,qrInfo,accent,font);
   const a=document.createElement('a'),safe=($('#character').value.trim()||'card').replace(/[\\/:*?"<>|]/g,'-'),kind=stringMode?'string':'combo';a.download=`${safe}-${kind}.png`;a.href=canvas.toDataURL('image/png');a.click();say(`${stringMode?'連携':'コンボ'}画像を作成しました`)
+  return true
 }
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),isMobile=isIOS||/Android/i.test(navigator.userAgent);
 async function savePngForDevice(){let captured=null;const originalClick=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){captured=this};try{savePngIcons()}finally{HTMLAnchorElement.prototype.click=originalClick}if(!captured)return;const kind=currentMode==='string'?'連携':'コンボ';if(!isMobile||!navigator.share){captured.click();say(`${kind}画像をダウンロードしました`);return}try{const blob=await fetch(captured.href).then(r=>r.blob()),file=new File([blob],captured.download||'ccm-card.png',{type:'image/png'});if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:`CCM ${kind}カード`});say('共有メニューを開きました。保存先を選べます');return}}catch(error){if(error?.name==='AbortError'){say('保存をキャンセルしました');return}}captured.click();say(`${kind}画像をダウンロードしました`)}
